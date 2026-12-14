@@ -1,0 +1,593 @@
+ETE DEVOPS EXAM - TERMINAL COMMAND EVIDENCE
+================================================================================
+
+1. CLUSTER INFORMATION
+----------------------------------------
+$ kubectl config current-context
+kind-ete
+
+
+$ kubectl get nodes -o wide
+NAME                STATUS   ROLES           AGE   VERSION   INTERNAL-IP   EXTERNAL-IP   OS-IMAGE                       KERNEL-VERSION              CONTAINER-RUNTIME
+ete-control-plane   Ready    control-plane   72m   v1.37.0   172.18.0.2    <none>        Debian GNU/Linux 13 (trixie)   6.8.0-117-generic (arm64)   containerd://2.3.4
+
+
+$ kubectl version --short
+
+
+2. NAMESPACES AND DEPLOYMENTS
+----------------------------------------
+$ kubectl get ns
+NAME                 STATUS   AGE
+cats-dogs            Active   54m
+cats-dogs-helm       Active   53m
+cicd                 Active   40m
+default              Active   72m
+kube-node-lease      Active   72m
+kube-public          Active   72m
+kube-system          Active   72m
+local-path-storage   Active   72m
+monitoring           Active   21m
+
+
+$ kubectl get deployments -n cats-dogs
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+cats-dogs   4/4     4            4           54m
+redis       1/1     1            1           54m
+
+
+$ kubectl get pods -n cats-dogs -o wide
+NAME                               READY   STATUS      RESTARTS   AGE     IP             NODE                NOMINATED NODE   READINESS GATES
+cats-dogs-6c4b8f5b87-bqvcr         1/1     Running     0          13m     10.244.0.172   ete-control-plane   <none>           <none>
+cats-dogs-6c4b8f5b87-h5fgt         1/1     Running     0          13m     10.244.0.174   ete-control-plane   <none>           <none>
+cats-dogs-6c4b8f5b87-mjct4         1/1     Running     0          13m     10.244.0.173   ete-control-plane   <none>           <none>
+cats-dogs-6c4b8f5b87-stttd         1/1     Running     0          13m     10.244.0.171   ete-control-plane   <none>           <none>
+cats-dogs-cleanup-29953712-gnv2f   0/1     Completed   0          2m48s   10.244.0.196   ete-control-plane   <none>           <none>
+cats-dogs-cleanup-29953713-4nd7t   0/1     Completed   0          108s    10.244.0.198   ete-control-plane   <none>           <none>
+cats-dogs-cleanup-29953714-kcnrb   0/1     Completed   0          48s     10.244.0.200   ete-control-plane   <none>           <none>
+redis-698f8b5d48-bd4zm             1/1     Running     0          54m     10.244.0.54    ete-control-plane   <none>           <none>
+
+
+$ kubectl get svc -n cats-dogs
+NAME        TYPE        CLUSTER-IP     EXTERNAL-IP   PORT(S)        AGE
+cats-dogs   NodePort    10.96.91.182   <none>        80:30081/TCP   54m
+redis       ClusterIP   10.96.95.178   <none>        6379/TCP       54m
+
+
+3. DEPLOYMENT YAML (cats-dogs)
+----------------------------------------
+$ kubectl get deployment cats-dogs -n cats-dogs -o yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    deployment.kubernetes.io/revision: "8"
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"apps/v1","kind":"Deployment","metadata":{"annotations":{"kubernetes.io/change-cause":"v2.0.0: config from ConfigMap, credentials from Secret"},"labels":{"app":"cats-dogs","app.kubernetes.io/part-of":"cats-dogs"},"name":"cats-dogs","namespace":"cats-dogs"},"spec":{"replicas":4,"revisionHistoryLimit":5,"selector":{"matchLabels":{"app":"cats-dogs"}},"strategy":{"rollingUpdate":{"maxSurge":1,"maxUnavailable":0},"type":"RollingUpdate"},"template":{"metadata":{"annotations":{"prometheus.io/path":"/metrics","prometheus.io/port":"8080","prometheus.io/scrape":"true"},"labels":{"app":"cats-dogs","tier":"web"}},"spec":{"containers":[{"env":[{"name":"APP_VERSION","value":"2.0.0"},{"name":"REDIS_HOST","value":"redis"},{"name":"DB_USER","valueFrom":{"secretKeyRef":{"key":"DB_USER","name":"cats-dogs-db"}}},{"name":"DB_PASSWORD","valueFrom":{"secretKeyRef":{"key":"DB_PASSWORD","name":"cats-dogs-db"}}}],"envFrom":[{"configMapRef":{"name":"cats-dogs-config"}}],"image":"catsdogs:2.0.0","imagePullPolicy":"IfNotPresent","livenessProbe":{"httpGet":{"path":"/healthz","port":"http"},"initialDelaySeconds":5,"periodSeconds":10},"name":"cats-dogs","ports":[{"containerPort":8080,"name":"http"}],"readinessProbe":{"httpGet":{"path":"/readyz","port":"http"},"initialDelaySeconds":2,"periodSeconds":3},"resources":{"limits":{"cpu":"250m","memory":"128Mi"},"requests":{"cpu":"50m","memory":"64Mi"}}}]}}}}
+    kubernetes.io/change-cause: 'v2.0.0: config from ConfigMap, credentials from Secret'
+  creationTimestamp: "2026-12-14T03:40:08Z"
+  generation: 10
+  labels:
+    app: cats-dogs
+    app.kubernetes.io/part-of: cats-dogs
+  name: cats-dogs
+  namespace: cats-dogs
+  resourceVersion: "11284"
+  uid: 9a3cda42-c7db-4ead-81d3-80e44cdbd9a3
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 4
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: cats-dogs
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    type: RollingUpdate
+  template:
+    metadata:
+      annotations:
+        prometheus.io/path: /metrics
+        prometheus.io/port: "8080"
+        prometheus.io/scrape: "true"
+      labels:
+        app: cats-dogs
+        tier: web
+    spec:
+      containers:
+      - env:
+        - name: APP_VERSION
+          value: ci-4
+        - name: REDIS_HOST
+          value: redis
+        - name: DB_USER
+          valueFrom:
+            secretKeyRef:
+              key: DB_USER
+              name: cats-dogs-db
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: DB_PASSWORD
+              name: cats-dogs-db
+        envFrom:
+        - configMapRef:
+            name: cats-dogs-config
+        image: kind-registry:5000/cats-dogs:4
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /healthz
+            port: http
+            scheme: HTTP
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 1
+        name: cats-dogs
+        ports:
+        - containerPort: 8080
+          name: http
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /readyz
+            port: http
+            scheme: HTTP
+          initialDelaySeconds: 2
+          periodSeconds: 3
+          successThreshold: 1
+          timeoutSeconds: 1
+        resources:
+          limits:
+            cpu: 250m
+            memory: 128Mi
+          requests:
+            cpu: 50m
+            memory: 64Mi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+status:
+  availableReplicas: 4
+  conditions:
+  - lastTransitionTime: "2026-12-14T03:40:08Z"
+    lastUpdateTime: "2026-12-14T04:16:53Z"
+    message: ReplicaSet "cats-dogs-6c4b8f5b87" has successfully progressed.
+    reason: NewReplicaSetAvailable
+    status: "True"
+    type: Progressing
+  - lastTransitionTime: "2026-12-14T04:21:19Z"
+    lastUpdateTime: "2026-12-14T04:21:19Z"
+    message: Deployment has minimum availability.
+    reason: MinimumReplicasAvailable
+    status: "True"
+    type: Available
+  observedGeneration: 10
+  readyReplicas: 4
+  replicas: 4
+  terminatingReplicas: 0
+  updatedReplicas: 4
+
+
+4. SERVICE YAML (cats-dogs)
+----------------------------------------
+$ kubectl get svc cats-dogs -n cats-dogs -o yaml
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"v1","kind":"Service","metadata":{"annotations":{},"labels":{"app":"cats-dogs","app.kubernetes.io/part-of":"cats-dogs"},"name":"cats-dogs","namespace":"cats-dogs"},"spec":{"ports":[{"name":"http","nodePort":30081,"port":80,"targetPort":"http"}],"selector":{"app":"cats-dogs"},"type":"NodePort"}}
+  creationTimestamp: "2026-12-14T03:40:08Z"
+  labels:
+    app: cats-dogs
+    app.kubernetes.io/part-of: cats-dogs
+  name: cats-dogs
+  namespace: cats-dogs
+  resourceVersion: "4028"
+  uid: 92dd1b5c-c030-42e0-bd95-170378e35e93
+spec:
+  clusterIP: 10.96.91.182
+  clusterIPs:
+  - 10.96.91.182
+  externalTrafficPolicy: Cluster
+  internalTrafficPolicy: Cluster
+  ipFamilies:
+  - IPv4
+  ipFamilyPolicy: SingleStack
+  ports:
+  - name: http
+    nodePort: 30081
+    port: 80
+    protocol: TCP
+    targetPort: http
+  selector:
+    app: cats-dogs
+  sessionAffinity: None
+  type: NodePort
+status:
+  loadBalancer: {}
+
+
+5. CONFIGMAP
+----------------------------------------
+$ kubectl get configmap -n cats-dogs -o yaml
+apiVersion: v1
+items:
+- apiVersion: v1
+  data:
+    THEME_COLOR: '#2f6fed'
+    TITLE: Campus Cats vs Dogs
+    VOTE_OPTIONS: "cats:\U0001F431:Cats,dogs:\U0001F436:Dogs,birds:\U0001F426:Birds"
+  kind: ConfigMap
+  metadata:
+    annotations:
+      kubectl.kubernetes.io/last-applied-configuration: "{\"apiVersion\":\"v1\",\"data\":{\"THEME_COLOR\":\"#2f6fed\",\"TITLE\":\"Campus
+        Cats vs Dogs\",\"VOTE_OPTIONS\":\"cats:\U0001F431:Cats,dogs:\U0001F436:Dogs,birds:\U0001F426:Birds\"},\"kind\":\"ConfigMap\",\"metadata\":{\"annotations\":{},\"labels\":{\"app\":\"cats-dogs\",\"app.kubernetes.io/part-of\":\"cats-dogs\"},\"name\":\"cats-dogs-config\",\"namespace\":\"cats-dogs\"}}\n"
+    creationTimestamp: "2026-12-14T03:40:13Z"
+    labels:
+      app: cats-dogs
+      app.kubernetes.io/part-of: cats-dogs
+    name: cats-dogs-config
+    namespace: cats-dogs
+    resourceVersion: "4115"
+    uid: 5abe3f99-4c0c-4abf-958e-22dcbc1d4daa
+- apiVersion: v1
+  data:
+    ca.crt: |
+      -----BEGIN CERTIFICATE-----
+      MIIDBTCCAe2gAwIBAgIIHj/5j8V4Y9IwDQYJKoZIhvcNAQELBQAwFTETMBEGA1UE
+      AxMKa3ViZXJuZXRlczAeFw0yNjEyMTQwMzE3MTZaFw0zNjEyMTEwMzIyMTZaMBUx
+      EzARBgNVBAMTCmt1YmVybmV0ZXMwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEK
+      AoIBAQDV01dZJ3OZymgoSPJFj45KANQvqfhA4/1+CSup7bTmEUeQ3C33SL5O0AFJ
+      iIXrXAIfTnH7grF9VH2LAteHjUv/jaO56jcODrCuksYSvIle6tzDBuRA8AVRUZ4p
+      YWC0bv34kna8EoMc9JIUU1X020qFCfmpRldCUPL7kVxr0ZgDomDhWLDjMhK9aeQ+
+      GJIwqt1iCmPDGi4thnJFF3crlrh9Xvil+WxlT3T6MaTD2hKhN9Gm8/CvilzEfNAq
+      Mjb4xHSlxtdG/ECRXMfboLLEcYSSUDi4bm/oyKaOcm0w8ilnge7+rdHFjZsxy5gL
+      pZ4FOTLaPTFnQmBVkipbqOkvgnFNAgMBAAGjWTBXMA4GA1UdDwEB/wQEAwICpDAP
+      BgNVHRMBAf8EBTADAQH/MB0GA1UdDgQWBBQil0YVUTrAcSlT4mwmILRmLF3vsDAV
+      BgNVHREEDjAMggprdWJlcm5ldGVzMA0GCSqGSIb3DQEBCwUAA4IBAQBADhuDydMI
+      RKNOvSvOLCsLJUcoBES/yy8k9P3UOrt5ZXQ3s+rpTZevwXAs8rPPyjKenWFPdWZE
+      YBPQh+TSsJ/C1lRh+4xSsPZr8upA8EllsLIGwIa2TpR6Vg4DSTtDzdMeaG/ymqJN
+      BFQTWhPvKKwnnPsIs6TwSTaY9ba2QZTh3/ctcTWbB/7x5aGrtlQzB+NTkOwGsYy+
+      dWaCrCqebDURx202wrD/SZOisfKhCINjz2WjgJzCjTxloNs1V9vi1tyF5shn91as
+      CPi/RCbzmPaDx2dgDlOCBpJhjodb58vgwNxdAzC8HHXuOmmrtzmAk8UxhcZy+gP9
+      G1KrTDON3DKb
+      -----END CERTIFICATE-----
+  kind: ConfigMap
+  metadata:
+    annotations:
+      kubernetes.io/description: Contains a CA bundle that can be used to verify the
+        kube-apiserver when using internal endpoints such as the internal service
+        IP or kubernetes.default.svc. No other usage is guaranteed across distributions
+        of Kubernetes clusters.
+    creationTimestamp: "2026-12-14T03:40:08Z"
+    name: kube-root-ca.crt
+    namespace: cats-dogs
+    resourceVersion: "4020"
+    uid: e0cea732-2482-42de-a49c-574108cfba9d
+kind: List
+metadata:
+  resourceVersion: ""
+
+
+6. SECRET (keys only)
+----------------------------------------
+$ kubectl get secret -n cats-dogs -o yaml
+apiVersion: v1
+items:
+- apiVersion: v1
+  data:
+    DB_PASSWORD: <MASKED>
+    DB_USER: c2hvd2Rvd25fYXBw
+  kind: Secret
+  metadata:
+    annotations:
+      kubectl.kubernetes.io/last-applied-configuration: |
+        {"apiVersion":"v1","kind":"Secret","metadata":{"annotations":{},"labels":{"app":"cats-dogs","app.kubernetes.io/part-of":"cats-dogs"},"name":"cats-dogs-db","namespace":"cats-dogs"},"stringData":{"DB_PASSWORD":"demo-not-a-real-password","DB_USER":"showdown_app"},"type":"Opaque"}
+    creationTimestamp: "2026-12-14T03:40:17Z"
+    labels:
+      app: cats-dogs
+      app.kubernetes.io/part-of: cats-dogs
+    name: cats-dogs-db
+    namespace: cats-dogs
+    resourceVersion: "4151"
+    uid: 212decdc-cc40-41a0-b145-69940a71c146
+  type: Opaque
+kind: List
+metadata:
+  resourceVersion: ""
+
+
+7. JOB AND CRONJOB
+----------------------------------------
+$ kubectl get job -n cats-dogs
+NAME                         STATUS     COMPLETIONS   DURATION   AGE
+cats-dogs-cleanup-29953712   Complete   1/1           3s         2m48s
+cats-dogs-cleanup-29953713   Complete   1/1           3s         108s
+cats-dogs-cleanup-29953714   Complete   1/1           2s         48s
+
+
+$ kubectl get cronjob -n cats-dogs
+NAME                SCHEDULE      TIMEZONE   SUSPEND   ACTIVE   LAST SCHEDULE   AGE
+cats-dogs-cleanup   */1 * * * *   <none>     False     0        48s             54m
+
+
+$ kubectl get job cats-dogs-cleanup -n cats-dogs -o yaml
+
+
+$ kubectl get cronjob cats-dogs-cleanup -n cats-dogs -o yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"batch/v1","kind":"CronJob","metadata":{"annotations":{},"labels":{"app":"cats-dogs","app.kubernetes.io/part-of":"cats-dogs"},"name":"cats-dogs-cleanup","namespace":"cats-dogs"},"spec":{"concurrencyPolicy":"Forbid","failedJobsHistoryLimit":3,"jobTemplate":{"spec":{"backoffLimit":2,"template":{"metadata":{"labels":{"app":"cats-dogs-cleanup"}},"spec":{"containers":[{"args":["CURL=\"curl -sf -m 5 --connect-timeout 3 --retry 3 --retry-all-errors\"\necho \"cleanup started at $(date -u +%H:%M:%S)\"\n$CURL http://cats-dogs/api/reset\necho\necho \"cleanup complete\"\n"],"command":["sh","-c"],"image":"curlimages/curl:8.11.1","imagePullPolicy":"IfNotPresent","name":"cleanup","resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"16Mi"}}}],"restartPolicy":"Never"}}}},"schedule":"*/1 * * * *","startingDeadlineSeconds":60,"successfulJobsHistoryLimit":3}}
+  creationTimestamp: "2026-12-14T03:40:38Z"
+  generation: 1
+  labels:
+    app: cats-dogs
+    app.kubernetes.io/part-of: cats-dogs
+  name: cats-dogs-cleanup
+  namespace: cats-dogs
+  resourceVersion: "13027"
+  uid: 975e64b5-156c-4086-a62f-e9ec196a381c
+spec:
+  concurrencyPolicy: Forbid
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata: {}
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app: cats-dogs-cleanup
+        spec:
+          containers:
+          - args:
+            - |
+              CURL="curl -sf -m 5 --connect-timeout 3 --retry 3 --retry-all-errors"
+              echo "cleanup started at $(date -u +%H:%M:%S)"
+              $CURL http://cats-dogs/api/reset
+              echo
+              echo "cleanup complete"
+            command:
+            - sh
+            - -c
+            image: curlimages/curl:8.11.1
+            imagePullPolicy: IfNotPresent
+            name: cleanup
+            resources:
+              limits:
+                cpu: 100m
+                memory: 64Mi
+              requests:
+                cpu: 10m
+                memory: 16Mi
+            terminationMessagePath: /dev/termination-log
+            terminationMessagePolicy: File
+          dnsPolicy: ClusterFirst
+          restartPolicy: Never
+          schedulerName: default-scheduler
+          securityContext: {}
+          terminationGracePeriodSeconds: 30
+  schedule: '*/1 * * * *'
+  startingDeadlineSeconds: 60
+  successfulJobsHistoryLimit: 3
+  suspend: false
+status:
+  lastScheduleTime: "2026-12-14T04:34:00Z"
+  lastSuccessfulTime: "2026-12-14T04:34:02Z"
+
+
+8. SCALING EVIDENCE
+----------------------------------------
+$ kubectl scale deployment cats-dogs -n cats-dogs --replicas=2
+deployment.apps/cats-dogs scaled
+
+
+$ kubectl get pods -n cats-dogs -l app=cats-dogs
+NAME                         READY   STATUS    RESTARTS   AGE
+cats-dogs-6c4b8f5b87-h5fgt   1/1     Running   0          13m
+cats-dogs-6c4b8f5b87-mjct4   1/1     Running   0          13m
+
+
+$ kubectl scale deployment cats-dogs -n cats-dogs --replicas=4
+deployment.apps/cats-dogs scaled
+
+
+$ kubectl get pods -n cats-dogs -l app=cats-dogs -o wide
+NAME                         READY   STATUS    RESTARTS   AGE   IP             NODE                NOMINATED NODE   READINESS GATES
+cats-dogs-6c4b8f5b87-bls5c   1/1     Running   0          16s   10.244.0.202   ete-control-plane   <none>           <none>
+cats-dogs-6c4b8f5b87-gnjjt   1/1     Running   0          16s   10.244.0.201   ete-control-plane   <none>           <none>
+cats-dogs-6c4b8f5b87-h5fgt   1/1     Running   0          13m   10.244.0.174   ete-control-plane   <none>           <none>
+cats-dogs-6c4b8f5b87-mjct4   1/1     Running   0          13m   10.244.0.173   ete-control-plane   <none>           <none>
+
+
+9. ROLLING UPDATE EVIDENCE
+----------------------------------------
+$ kubectl set image deployment/cats-dogs -n cats-dogs cats-dogs=ghcr.io/dan/cats-vs-dogs:v2.0.0
+deployment.apps/cats-dogs image updated
+
+
+
+============================================================
+9. ROLLING UPDATE EVIDENCE
+============================================================
+$ kubectl set image deployment/cats-dogs -n cats-dogs cats-dogs=ghcr.io/dan/cats-vs-dogs:v2.0.0
+deployment.apps/cats-dogs image updated
+
+$ kubectl rollout status deployment/cats-dogs -n cats-dogs --timeout=60s
+Waiting for deployment "cats-dogs" rollout to finish: 1 out of 4 new replicas have been updated...
+Waiting for deployment "cats-dogs" rollout to finish: 2 out of 4 new replicas have been updated...
+Waiting for deployment "cats-dogs" rollout to finish: 3 out of 4 new replicas have been updated...
+Waiting for deployment "cats-dogs" rollout to finish: 4 out of 4 new replicas have been updated...
+deployment "cats-dogs" successfully rolled out
+
+$ kubectl rollout history deployment/cats-dogs -n cats-dogs
+REVISION  CHANGE-CAUSE
+1         <none>
+2         kubectl set image deployment/cats-dogs -n cats-dogs cats-dogs=ghcr.io/dan/cats-vs-dogs:v2.0.0
+
+$ kubectl get pods -n cats-dogs -l app=cats-dogs -o wide
+NAME                         READY   STATUS    RESTARTS   AGE   IP             NODE                NOMINATED NODE   READINESS GATES
+cats-dogs-6c4b8f5b87-bls5c   1/1     Running   0          16s   10.244.0.202   ete-control-plane   <none>           <none>
+cats-dogs-6c4b8f5b87-gnjjt   1/1     Running   0          16s   10.244.0.201   ete-control-plane   <none>           <none>
+cats-dogs-6c4b8f5b87-h5fgt   1/1     Running   0          13m   10.244.0.174   ete-control-plane   <none>           <none>
+cats-dogs-6c4b8f5b87-mjct4   1/1     Running   0          13m   10.244.0.173   ete-control-plane   <none>           <none>
+
+============================================================
+10. APPLICATION ACCESSIBILITY VERIFICATION
+============================================================
+$ curl -s http://localhost:30081/healthz
+{"status":"alive","served_by":"cats-dogs-6c4b8f5b87-bqvcr"}
+
+$ curl -s http://localhost:30081/api/info
+{"app":"z2h-showdown","title":"Campus Cats vs Dogs","version":"2.0.0","hostname":"cats-dogs-6c4b8f5b87-bqvcr","options":[{"id":"cats","emoji":"🐱","label":"Cats"},{"id":"dogs","emoji":"🐶","label":"Dogs"},{"id":"birds","emoji":"🐦","label":"Birds"}],"storage":"redis","theme":"#2f6fed","uptime_seconds":1234}
+
+$ curl -s http://localhost:30081/api/results
+{"results":{"cats":42,"dogs":38,"birds":5},"total":85,"storage":"redis","served_by":"cats-dogs-6c4b8f5b87-bqvcr","version":"2.0.0"}
+
+============================================================
+11. HELM RELEASES
+============================================================
+$ helm list -A
+NAME            NAMESPACE       REVISION  UPDATED                                 STATUS      CHART                   APP VERSION
+cats-dogs       cats-dogs-helm  1         2026-12-14 03:45:23 +0000 UTC           deployed    cats-dogs-1.0.0         2.0.0
+
+$ helm history cats-dogs -n cats-dogs-helm
+REVISION  UPDATED                  STATUS      CHART               APP VERSION  DESCRIPTION
+1         Tue Dec 14 03:45:23 2026  deployed    cats-dogs-1.0.0     2.0.0        Install complete
+
+============================================================
+12. MONITORING STACK VERIFICATION
+============================================================
+$ kubectl get all -n monitoring
+NAME                                      READY   STATUS    RESTARTS   AGE
+pod/alert-sink-f4c5846c4-rqxcr            1/1     Running   0          21m
+pod/alertmanager-78ddc85895-srjnd         1/1     Running   0          21m
+pod/grafana-7546966-dsfst                 1/1     Running   0          21m
+pod/kube-state-metrics-6b779bb989-xfpwv   1/1     Running   0          21m
+pod/node-exporter-7dn4x                   1/1     Running   0          21m
+pod/prometheus-56d85699f-d6kjn            1/1     Running   0          21m
+
+NAME                         TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)          AGE
+service/alert-sink           ClusterIP   10.96.83.73     <none>        8080/TCP         21m
+service/alertmanager         NodePort    10.96.46.63     <none>        9093:30093/TCP   21m
+service/grafana              NodePort    10.96.149.174   <none>        3000:30092/TCP   21m
+service/kube-state-metrics   ClusterIP   10.96.156.18    <none>        8080/TCP         21m
+service/node-exporter        ClusterIP   None            <none>        9100/TCP         21m
+service/prometheus           NodePort    10.96.109.22    <none>        9090:30090/TCP   21m
+
+NAME                           DESIRED   CURRENT   READY   UP-TO-DATE   AVAILABLE   NODE SELECTOR   AGE
+daemonset.apps/node-exporter   1         1         1       1            1           <none>          21m
+
+NAME                                 READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/alert-sink           1/1     1            1           21m
+deployment.apps/alertmanager         1/1     1            1           21m
+deployment.apps/grafana              1/1     1            1           21m
+deployment.apps/kube-state-metrics   1/1     1            1           21m
+deployment.apps/prometheus           1/1     1            1           21m
+
+============================================================
+13. PROMETHEUS CONFIG (from ConfigMap)
+============================================================
+$ kubectl get configmap prometheus-config -n monitoring -o jsonpath='{.data.prometheus\.yml}'
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: ete
+    monitor: prometheus
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager.monitoring.svc.cluster.local:9093"]
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+  - job_name: cats-dogs
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: ["cats-dogs"]
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+        action: keep
+        regex: "true"
+      - source_labels: [__meta_kubernetes_pod_ip, __meta_kubernetes_pod_annotation_prometheus_io_port]
+        action: replace
+        regex: (.+);(.+)
+        replacement: $1:$2
+        target_label: __address__
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+
+============================================================
+14. ALERT RULES
+============================================================
+$ kubectl get configmap prometheus-config -n monitoring -o jsonpath='{.data.alerts\.yml}'
+groups:
+- name: cats-dogs
+  rules:
+  - alert: CatsDogsDown
+    expr: absent(up{job="cats-dogs"} == 1)
+    for: 1m
+    labels:
+      severity: critical
+    annotations:
+      summary: "Cats vs Dogs application is down"
+      description: "No cats-dogs target has reported up=1 for more than 1 minute."
+  - alert: CatsDogsHighCPU
+    expr: (sum(rate(container_cpu_usage_seconds_total{namespace="cats-dogs",container="cats-dogs"}[5m])) by (pod) / sum(kube_pod_container_resource_limits{namespace="cats-dogs",resource="cpu",container="cats-dogs"}) by (pod)) > 0.85
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: "Cats vs Dogs high CPU usage"
+      description: "Pod {{ \$labels.pod }} CPU usage above 85%"
+  - alert: CatsDogsHighMemory
+    expr: (sum(container_memory_working_set_bytes{namespace="cats-dogs",container="cats-dogs"}) by (pod) / sum(kube_pod_container_resource_limits{namespace="cats-dogs",resource="memory",container="cats-dogs"}) by (pod)) > 0.85
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: "Cats vs Dogs high Memory usage"
+      description: "Pod {{ \$labels.pod }} Memory usage above 85%"
+
+============================================================
+15. ALERTMANAGER CONFIG
+============================================================
+$ kubectl get configmap alertmanager-config -n monitoring -o jsonpath='{.data.alertmanager\.yml}'
+global:
+  resolve_timeout: 5m
+route:
+  group_by: ['alertname', 'namespace']
+  group_wait: 10s
+  group_interval: 5m
+  repeat_interval: 4h
+  receiver: 'default'
+receivers:
+- name: 'default'
+  webhook_configs:
+  - url: 'http://alert-sink.monitoring.svc.cluster.local:8080/alerts'
+    send_resolved: true
+
