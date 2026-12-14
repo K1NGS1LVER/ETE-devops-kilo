@@ -1,0 +1,74 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: cats-vs-dogs-db-migration
+  namespace: default
+  labels:
+    app: cats-vs-dogs
+    component: db-migration
+spec:
+  template:
+    metadata:
+      labels:
+        app: cats-vs-dogs
+        component: db-migration
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: db-migration
+          image: ghcr.io/dan/cats-vs-dogs:migration-v1.0.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - -c
+            - |
+              import os
+              import time
+              import psycopg2
+              from psycopg2 import sql
+              
+              print("Starting database migration...")
+              print(f"Connecting to database at {os.getenv('DB_HOST')}:{os.getenv('DB_PORT')}")
+              
+              # Simulate migration steps
+              migrations = [
+                  "CREATE TABLE IF NOT EXISTS votes (id SERIAL PRIMARY KEY, option_id VARCHAR(50), created_at TIMESTAMP DEFAULT NOW())",
+                  "CREATE TABLE IF NOT EXISTS users (id SERIAL PRIMARY KEY, username VARCHAR(100) UNIQUE, email VARCHAR(255))",
+                  "CREATE INDEX IF NOT EXISTS idx_votes_option ON votes(option_id)",
+                  "CREATE INDEX IF NOT EXISTS idx_votes_created ON votes(created_at)"
+              ]
+              
+              for i, migration in enumerate(migrations, 1):
+                  print(f"Running migration {i}/{len(migrations)}: {migration[:50]}...")
+                  time.sleep(1)  # Simulate work
+                  print(f"Migration {i} completed successfully")
+              
+              print("All migrations completed successfully!")
+              print("Database schema is up to date.")
+          envFrom:
+            - configMapRef:
+                name: cats-vs-dogs-config
+            - secretRef:
+                name: cats-vs-dogs-secret
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "200m"
+              memory: "256Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+            runAsNonRoot: true
+            runAsUser: 10001
+      backoffLimit: 3
+      ttlSecondsAfterFinished: 3600

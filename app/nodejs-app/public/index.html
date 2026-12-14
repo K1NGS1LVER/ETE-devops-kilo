@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cats vs Dogs - Node.js Version</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        .container {
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            max-width: 600px;
+            width: 100%;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 10px;
+        }
+        .subtitle {
+            text-align: center;
+            color: #666;
+            margin-bottom: 30px;
+        }
+        .vote-options {
+            display: flex;
+            gap: 20px;
+            justify-content: center;
+            margin-bottom: 30px;
+        }
+        .vote-btn {
+            flex: 1;
+            max-width: 200px;
+            padding: 30px 20px;
+            border: none;
+            border-radius: 15px;
+            font-size: 18px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+        }
+        .vote-btn.cats {
+            background: linear-gradient(135deg, #ff9a9e 0%, #fecfef 100%);
+            color: #333;
+        }
+        .vote-btn.dogs {
+            background: linear-gradient(135deg, #a1c4fd 0%, #c2e9fb 100%);
+            color: #333;
+        }
+        .vote-btn:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+        }
+        .vote-btn:active {
+            transform: translateY(0);
+        }
+        .vote-btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+        .emoji {
+            font-size: 48px;
+        }
+        .results {
+            background: #f8f9fa;
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 20px;
+        }
+        .result-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 15px 0;
+            border-bottom: 1px solid #eee;
+        }
+        .result-item:last-child {
+            border-bottom: none;
+        }
+        .result-label {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 18px;
+            font-weight: 500;
+        }
+        .result-count {
+            font-size: 24px;
+            font-weight: 700;
+            color: #333;
+        }
+        .result-bar {
+            width: 100%;
+            height: 8px;
+            background: #eee;
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 10px;
+        }
+        .result-fill {
+            height: 100%;
+            border-radius: 4px;
+            transition: width 0.5s ease;
+        }
+        .result-fill.cats {
+            background: linear-gradient(90deg, #ff9a9e, #fecfef);
+        }
+        .result-fill.dogs {
+            background: linear-gradient(90deg, #a1c4fd, #c2e9fb);
+        }
+        .total-votes {
+            text-align: center;
+            color: #666;
+            font-size: 14px;
+            margin-top: 15px;
+        }
+        .server-info {
+            text-align: center;
+            color: #999;
+            font-size: 12px;
+            margin-top: 20px;
+            padding-top: 20px;
+            border-top: 1px solid #eee;
+        }
+        .loading {
+            text-align: center;
+            color: #999;
+            padding: 20px;
+        }
+        .spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #667eea;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 10px;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .error {
+            text-align: center;
+            color: #e74c3c;
+            padding: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🐱 vs 🐶</h1>
+        <p class="subtitle">Cast your vote for your favorite pet!</p>
+        
+        <div class="vote-options">
+            <button class="vote-btn cats" id="catsBtn" onclick="vote('cats')">
+                <span class="emoji">🐱</span>
+                <span>Cats</span>
+            </button>
+            <button class="vote-btn dogs" id="dogsBtn" onclick="vote('dogs')">
+                <span class="emoji">🐶</span>
+                <span>Dogs</span>
+            </button>
+        </div>
+        
+        <div class="results" id="results">
+            <div class="loading">
+                <div class="spinner"></div>
+                <p>Loading results...</p>
+            </div>
+        </div>
+        
+        <div class="server-info">
+            Served by: <span id="hostname">-</span> | Version: <span id="version">-</span>
+        </div>
+    </div>
+
+    <script>
+        // Fetch and display results
+        async function fetchResults() {
+            try {
+                const response = await fetch('/api/results');
+                const data = await response.json();
+                displayResults(data);
+                
+                // Fetch server info
+                const infoResponse = await fetch('/api/info');
+                const infoData = await infoResponse.json();
+                document.getElementById('hostname').textContent = infoData.hostname;
+                document.getElementById('version').textContent = infoData.version;
+            } catch (error) {
+                console.error('Error fetching results:', error);
+                document.getElementById('results').innerHTML = `
+                    <div class="error">
+                        <p>Failed to load results. Please try again.</p>
+                    </div>
+                `;
+            }
+        }
+
+        // Display results
+        function displayResults(data) {
+            const { results, total, served_by } = data;
+            const catVotes = results.cats || 0;
+            const dogVotes = results.dogs || 0;
+            
+            const catPercent = total > 0 ? (catVotes / total * 100) : 0;
+            const dogPercent = total > 0 ? (dogVotes / total * 100) : 0;
+            
+            document.getElementById('results').innerHTML = `
+                <div class="result-item">
+                    <div class="result-label">
+                        <span>🐱</span>
+                        <span>Cats</span>
+                    </div>
+                    <div class="result-count">${catVotes}</div>
+                </div>
+                <div class="result-bar">
+                    <div class="result-fill cats" style="width: ${catPercent}%"></div>
+                </div>
+                <div class="result-item">
+                    <div class="result-label">
+                        <span>🐶</span>
+                        <span>Dogs</span>
+                    </div>
+                    <div class="result-count">${dogVotes}</div>
+                </div>
+                <div class="result-bar">
+                    <div class="result-fill dogs" style="width: ${dogPercent}%"></div>
+                </div>
+                <div class="total-votes">Total votes: ${total}</div>
+            `;
+        }
+
+        // Cast a vote
+        async function vote(option) {
+            const btn = document.getElementById(option === 'cats' ? 'catsBtn' : 'dogsBtn');
+            btn.disabled = true;
+            btn.textContent = 'Voting...';
+            
+            try {
+                const response = await fetch('/api/vote', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ option })
+                });
+                
+                const data = await response.json();
+                if (data.error) {
+                    alert(data.error);
+                } else {
+                    displayResults(data);
+                }
+            } catch (error) {
+                console.error('Error voting:', error);
+                alert('Failed to cast vote. Please try again.');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = option === 'cats' 
+                    ? '<span class="emoji">🐱</span><span>Cats</span>'
+                    : '<span class="emoji">🐶</span><span>Dogs</span>';
+            }
+        }
+
+        // Initial load
+        fetchResults();
+        
+        // Auto-refresh every 10 seconds
+        setInterval(fetchResults, 10000);
+    </script>
+</body>
+</html>

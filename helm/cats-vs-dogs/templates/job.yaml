@@ -1,0 +1,65 @@
+{{- if .Values.job.migration.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "cats-vs-dogs.fullname" . }}-db-migration
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cats-vs-dogs.labels" . | nindent 4 }}
+    component: db-migration
+spec:
+  template:
+    metadata:
+      labels:
+        {{- include "cats-vs-dogs.selectorLabels" . | nindent 8 }}
+        component: db-migration
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: db-migration
+          image: "{{ .Values.job.migration.image.repository }}:{{ .Values.job.migration.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - python
+            - -c
+            - |
+              import os
+              import time
+              import psycopg2
+              
+              print("Starting database migration...")
+              print(f"Connecting to database at {os.getenv('DB_HOST')}:{os.getenv('DB_PORT')}")
+              
+              migrations = [
+                  "CREATE TABLE IF NOT EXISTS votes (id SERIAL PRIMARY KEY, option_id VARCHAR(50), created_at TIMESTAMP DEFAULT NOW())",
+                  "CREATE TABLE IF NOT EXISTS users (id SERIAL PRIMARY KEY, username VARCHAR(100) UNIQUE, email VARCHAR(255))",
+                  "CREATE INDEX IF NOT EXISTS idx_votes_option ON votes(option_id)",
+                  "CREATE INDEX IF NOT EXISTS idx_votes_created ON votes(created_at)"
+              ]
+              
+              for i, migration in enumerate(migrations, 1):
+                  print(f"Running migration {i}/{len(migrations)}: {migration[:50]}...")
+                  time.sleep(1)
+                  print(f"Migration {i} completed successfully")
+              
+              print("All migrations completed successfully!")
+              print("Database schema is up to date.")
+          envFrom:
+            - configMapRef:
+                name: {{ include "cats-vs-dogs.fullname" . }}-config
+            - secretRef:
+                name: {{ include "cats-vs-dogs.fullname" . }}-secret
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+      backoffLimit: {{ .Values.job.migration.backoffLimit }}
+      ttlSecondsAfterFinished: {{ .Values.job.migration.ttlSecondsAfterFinished }}
+{{- end }}

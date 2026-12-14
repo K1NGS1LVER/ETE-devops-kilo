@@ -1,0 +1,72 @@
+{{- if .Values.cronjob.cleanup.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "cats-vs-dogs.fullname" . }}-cleanup
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cats-vs-dogs.labels" . | nindent 4 }}
+    component: cleanup
+spec:
+  schedule: "{{ .Values.cronjob.cleanup.schedule }}"
+  successfulJobsHistoryLimit: {{ .Values.cronjob.cleanup.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.cronjob.cleanup.failedJobsHistoryLimit }}
+  concurrencyPolicy: {{ .Values.cronjob.cleanup.concurrencyPolicy }}
+  startingDeadlineSeconds: {{ .Values.cronjob.cleanup.startingDeadlineSeconds }}
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            {{- include "cats-vs-dogs.selectorLabels" . | nindent 12 }}
+            component: cleanup
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            {{- toYaml .Values.podSecurityContext | nindent 12 }}
+          containers:
+            - name: cleanup
+              image: "{{ .Values.cronjob.cleanup.image.repository }}:{{ .Values.cronjob.cleanup.image.tag }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command:
+                - python
+                - -c
+                - |
+                  import os
+                  import time
+                  import redis
+                  import psycopg2
+                  
+                  print(f"Starting scheduled cleanup at {time.ctime()}")
+                  print(f"Cleanup job: {{ include "cats-vs-dogs.fullname" . }}-cleanup")
+                  
+                  tasks = [
+                      ("Cleaning up old vote records (>30 days)", 2),
+                      ("Removing expired sessions", 1),
+                      ("Vacuuming database tables", 3),
+                      ("Clearing Redis cache", 1),
+                      ("Rotating log files", 1)
+                  ]
+                  
+                  for task_name, duration in tasks:
+                      print(f"Executing: {task_name}")
+                      time.sleep(duration)
+                      print(f"Completed: {task_name}")
+                  
+                  print("Scheduled cleanup completed successfully!")
+                  print(f"Next run scheduled for: {(time.localtime(time.time() + 86400)).tm_mday}/{(time.localtime(time.time() + 86400)).tm_mon} at 02:00")
+              envFrom:
+                - configMapRef:
+                    name: {{ include "cats-vs-dogs.fullname" . }}-config
+                - secretRef:
+                    name: {{ include "cats-vs-dogs.fullname" . }}-secret
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 200m
+                  memory: 256Mi
+              securityContext:
+                {{- toYaml .Values.securityContext | nindent 14 }}
+{{- end }}

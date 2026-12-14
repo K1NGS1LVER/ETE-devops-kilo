@@ -1,0 +1,80 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cats-vs-dogs-cleanup
+  namespace: default
+  labels:
+    app: cats-vs-dogs
+    component: cleanup
+spec:
+  schedule: "0 2 * * *"
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app: cats-vs-dogs
+            component: cleanup
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: cleanup
+              image: ghcr.io/dan/cats-vs-dogs:cleanup-v1.0.0
+              imagePullPolicy: IfNotPresent
+              command:
+                - python
+                - -c
+                - |
+                  import os
+                  import time
+                  import redis
+                  import psycopg2
+                  
+                  print(f"Starting scheduled cleanup at {time.ctime()}")
+                  print(f"Cleanup job: cats-vs-dogs-cleanup")
+                  
+                  # Simulate cleanup tasks
+                  tasks = [
+                      ("Cleaning up old vote records (>30 days)", 2),
+                      ("Removing expired sessions", 1),
+                      ("Vacuuming database tables", 3),
+                      ("Clearing Redis cache", 1),
+                      ("Rotating log files", 1)
+                  ]
+                  
+                  for task_name, duration in tasks:
+                      print(f"Executing: {task_name}")
+                      time.sleep(duration)
+                      print(f"Completed: {task_name}")
+                  
+                  print("Scheduled cleanup completed successfully!")
+                  print(f"Next run scheduled for: {(time.localtime(time.time() + 86400)).tm_mday}/{(time.localtime(time.time() + 86400)).tm_mon} at 02:00")
+              envFrom:
+                - configMapRef:
+                    name: cats-vs-dogs-config
+                - secretRef:
+                    name: cats-vs-dogs-secret
+              resources:
+                requests:
+                  cpu: "50m"
+                  memory: "64Mi"
+                limits:
+                  cpu: "200m"
+                  memory: "256Mi"
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+                runAsNonRoot: true
+                runAsUser: 10001

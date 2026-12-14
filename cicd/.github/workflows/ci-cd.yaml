@@ -1,0 +1,273 @@
+name: Cats vs Dogs CI/CD Pipeline
+
+on:
+  push:
+    branches: [main, develop]
+    tags: ['v*']
+  pull_request:
+    branches: [main, develop]
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+  KUBE_NAMESPACE: cats-vs-dogs
+
+jobs:
+  lint-and-test:
+    name: Lint and Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-cov flake8 black isort mypy
+
+      - name: Run linting (flake8)
+        run: |
+          flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+          flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+
+      - name: Run formatting check (black)
+        run: |
+          black --check --diff .
+
+      - name: Run import sorting check (isort)
+        run: |
+          isort --check-only --diff .
+
+      - name: Run type checking (mypy)
+        run: |
+          mypy . --ignore-missing-imports
+
+      - name: Run unit tests with coverage
+        run: |
+          pytest --cov=./ --cov-report=xml --cov-report=term-missing -v
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v4
+        with:
+          files: ./coverage.xml
+          flags: unittests
+          name: codecov-umbrella
+
+  build-and-push:
+    name: Build and Push Docker Image
+    needs: lint-and-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata for Docker
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix={{branch}}-
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          platforms: linux/amd64,linux/arm64
+
+      - name: Output image digest
+        run: |
+          echo "Image digest: ${{ steps.build.outputs.digest }}"
+          echo "IMAGE_DIGEST=${{ steps.build.outputs.digest }}" >> $GITHUB_ENV
+
+  security-scan:
+    name: Security Scan
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Upload Trivy scan results to GitHub Security
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: 'trivy-results.sarif'
+
+      - name: Run Hadolint on Dockerfile
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+
+  deploy-staging:
+    name: Deploy to Staging
+    needs: [build-and-push, security-scan]
+    if: github.ref == 'refs/heads/develop' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure kubectl for staging
+        uses: azure/k8s-set-context@v3
+        with:
+          kubeconfig: ${{ secrets.STAGING_KUBECONFIG }}
+
+      - name: Deploy to staging using Helm
+        run: |
+          helm upgrade --install cats-vs-dogs-staging ./helm/cats-vs-dogs \
+            --namespace ${{ env.KUBE_NAMESPACE }}-staging \
+            --create-namespace \
+            --set image.tag=${{ github.sha }} \
+            --set replicaCount=1 \
+            --wait --timeout=300s
+
+      - name: Verify staging deployment
+        run: |
+          kubectl rollout status deployment/cats-vs-dogs-staging -n ${{ env.KUBE_NAMESPACE }}-staging --timeout=180s
+          kubectl get pods -n ${{ env.KUBE_NAMESPACE }}-staging -l app=cats-vs-dogs
+
+      - name: Run smoke tests on staging
+        run: |
+          kubectl port-forward -n ${{ env.KUBE_NAMESPACE }}-staging svc/cats-vs-dogs-staging 8080:80 &
+          sleep 10
+          curl -f http://localhost:8080/healthz
+          curl -f http://localhost:8080/api/info
+          kill %1
+
+  deploy-production:
+    name: Deploy to Production
+    needs: [build-and-push, security-scan]
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure kubectl for production
+        uses: azure/k8s-set-context@v3
+        with:
+          kubeconfig: ${{ secrets.PRODUCTION_KUBECONFIG }}
+
+      - name: Deploy to production using Helm
+        run: |
+          helm upgrade --install cats-vs-dogs ./helm/cats-vs-dogs \
+            --namespace ${{ env.KUBE_NAMESPACE }} \
+            --create-namespace \
+            --set image.tag=${{ github.sha }} \
+            --set replicaCount=4 \
+            --wait --timeout=300s
+
+      - name: Verify production deployment
+        run: |
+          kubectl rollout status deployment/cats-vs-dogs -n ${{ env.KUBE_NAMESPACE }} --timeout=180s
+          kubectl get pods -n ${{ env.KUBE_NAMESPACE }} -l app=cats-vs-dogs -o wide
+
+      - name: Run smoke tests on production
+        run: |
+          kubectl port-forward -n ${{ env.KUBE_NAMESPACE }} svc/cats-vs-dogs 8080:80 &
+          sleep 10
+          curl -f http://localhost:8080/healthz
+          curl -f http://localhost:8080/api/info
+          curl -f http://localhost:8080/api/results
+          kill %1
+
+      - name: Create deployment annotation
+        run: |
+          kubectl annotate deployment/cats-vs-dogs -n ${{ env.KUBE_NAMESPACE }} \
+            deployment.kubernetes.io/revision="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --overwrite
+
+  rollback:
+    name: Rollback on Failure
+    needs: deploy-production
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Configure kubectl for production
+        uses: azure/k8s-set-context@v3
+        with:
+          kubeconfig: ${{ secrets.PRODUCTION_KUBECONFIG }}
+
+      - name: Rollback deployment
+        run: |
+          kubectl rollout undo deployment/cats-vs-dogs -n ${{ env.KUBE_NAMESPACE }}
+          kubectl rollout status deployment/cats-vs-dogs -n ${{ env.KUBE_NAMESPACE }} --timeout=180s
+
+      - name: Notify on rollback
+        run: |
+          echo "::warning::Production deployment failed. Automatic rollback executed."
+          echo "Please investigate the failure and manually re-deploy when ready."
+
+  notify:
+    name: Notify
+    needs: [deploy-staging, deploy-production, rollback]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send notification
+        run: |
+          STATUS="${{ needs.deploy-staging.result }},${{ needs.deploy-production.result }},${{ needs.rollback.result }}"
+          echo "Pipeline completed with status: $STATUS"
+          if [[ "$STATUS" == *"failure"* ]]; then
+            echo "::warning::Pipeline failed. Check GitHub Actions for details."
+          else
+            echo "Pipeline succeeded!"
+          fi
